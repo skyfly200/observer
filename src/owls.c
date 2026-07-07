@@ -242,6 +242,41 @@ int owls_heartbeat_relay_prepare(uint8_t *buf, size_t len)
 	return relay_prepare(buf, len, OWLS_MSG_HEARTBEAT, heartbeat_mutate);
 }
 
+void owls_heartbeat_derive(struct owls_heartbeat *out,
+			   const struct owls_heartbeat *neighbors,
+			   size_t count, bool is_anchor)
+{
+	const struct owls_heartbeat *best = NULL;
+
+	if (is_anchor) {
+		out->hop_count = 0;
+		out->confidence = UINT8_MAX;
+		return;
+	}
+
+	for (size_t i = 0; i < count; i++) {
+		const struct owls_heartbeat *n = &neighbors[i];
+
+		if (n->hop_count == OWLS_HOP_UNREACHED) {
+			continue;
+		}
+		if (!best || n->hop_count < best->hop_count ||
+		    (n->hop_count == best->hop_count &&
+		     n->confidence > best->confidence)) {
+			best = n;
+		}
+	}
+
+	if (!best) {
+		out->hop_count = OWLS_HOP_UNREACHED;
+		out->confidence = 0;
+		return;
+	}
+
+	out->hop_count = (uint8_t)(best->hop_count + 1);
+	out->confidence = (uint8_t)(best->confidence - (best->confidence >> 3));
+}
+
 static int display_mutate(uint8_t *buf)
 {
 	uint8_t *ttl = &buf[OWLS_OFF_PAYLOAD + 4];

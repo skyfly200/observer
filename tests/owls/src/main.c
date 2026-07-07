@@ -296,6 +296,84 @@ ZTEST(owls, test_heartbeat_relay_stops_at_saturated_hop_count)
 			  "dropped frame must not be modified");
 }
 
+ZTEST(owls, test_heartbeat_derive_anchor_is_origin)
+{
+	/* An anchor is the origin regardless of what its neighbors claim. */
+	struct owls_heartbeat neighbors[] = { { .hop_count = 3, .confidence = 10 } };
+	struct owls_heartbeat out;
+
+	owls_heartbeat_derive(&out, neighbors, 1, true);
+	zassert_equal(out.hop_count, 0, "anchor is hop 0");
+	zassert_equal(out.confidence, 255, "anchor has full confidence");
+}
+
+ZTEST(owls, test_heartbeat_derive_unreached_without_positioned_neighbors)
+{
+	struct owls_heartbeat unreached[] = {
+		{ .hop_count = OWLS_HOP_UNREACHED, .confidence = 200 },
+		{ .hop_count = OWLS_HOP_UNREACHED, .confidence = 50 },
+	};
+	struct owls_heartbeat out;
+
+	owls_heartbeat_derive(&out, NULL, 0, false);
+	zassert_equal(out.hop_count, OWLS_HOP_UNREACHED,
+		      "no neighbors means unreached");
+	zassert_equal(out.confidence, 0, "unreached has zero confidence");
+
+	/* Unreached neighbors can't position us either. */
+	owls_heartbeat_derive(&out, unreached, 2, false);
+	zassert_equal(out.hop_count, OWLS_HOP_UNREACHED,
+		      "unreached neighbors can't provide a hop distance");
+	zassert_equal(out.confidence, 0, "confidence stays zero");
+}
+
+ZTEST(owls, test_heartbeat_derive_sits_one_hop_past_best_neighbor)
+{
+	struct owls_heartbeat neighbors[] = {
+		{ .hop_count = 5, .confidence = 100 },
+		{ .hop_count = 2, .confidence = 50 },
+		{ .hop_count = 9, .confidence = 255 },
+		{ .hop_count = OWLS_HOP_UNREACHED, .confidence = 255 },
+	};
+	struct owls_heartbeat out;
+
+	owls_heartbeat_derive(&out, neighbors, 4, false);
+	zassert_equal(out.hop_count, 3, "one hop past the lowest-hop neighbor");
+	zassert_equal(out.confidence, 50 - (50 >> 3),
+		      "confidence inherited from that neighbor, decayed 1/8");
+}
+
+ZTEST(owls, test_heartbeat_derive_tie_prefers_higher_confidence)
+{
+	struct owls_heartbeat neighbors[] = {
+		{ .hop_count = 2, .confidence = 50 },
+		{ .hop_count = 2, .confidence = 200 },
+	};
+	struct owls_heartbeat out;
+
+	owls_heartbeat_derive(&out, neighbors, 2, false);
+	zassert_equal(out.hop_count, 3, "hop count from tied neighbors");
+	zassert_equal(out.confidence, 200 - (200 >> 3),
+		      "equal-hop tie should inherit from the more confident one");
+}
+
+ZTEST(owls, test_heartbeat_derive_decay_chain_from_anchor)
+{
+	/* Anchor -> child -> grandchild: hop grows, confidence decays. */
+	struct owls_heartbeat anchor;
+	struct owls_heartbeat child;
+	struct owls_heartbeat grandchild;
+
+	owls_heartbeat_derive(&anchor, NULL, 0, true);
+	owls_heartbeat_derive(&child, &anchor, 1, false);
+	owls_heartbeat_derive(&grandchild, &child, 1, false);
+
+	zassert_equal(child.hop_count, 1, "anchor-adjacent node is hop 1");
+	zassert_equal(child.confidence, 224, "255 decayed by 1/8 is 224");
+	zassert_equal(grandchild.hop_count, 2, "next ring is hop 2");
+	zassert_equal(grandchild.confidence, 196, "224 decayed by 1/8 is 196");
+}
+
 /* --- Display commands ---------------------------------------------------- */
 
 ZTEST(owls, test_display_payload_round_trip)

@@ -143,6 +143,12 @@ struct owls_heartbeat {
 	uint8_t confidence;
 };
 
+/* hop_count sentinel for a node with no path to an anchor yet. (A node a
+ * genuine 255 hops out is indistinguishable from unreached; at that depth
+ * its confidence has decayed to nothing anyway.)
+ */
+#define OWLS_HOP_UNREACHED UINT8_MAX
+
 void owls_heartbeat_pack(const struct owls_heartbeat *hb,
 			 uint8_t payload[OWLS_PAYLOAD_LEN]);
 int owls_heartbeat_unpack(const uint8_t payload[OWLS_PAYLOAD_LEN],
@@ -153,6 +159,17 @@ int owls_heartbeat_unpack(const uint8_t payload[OWLS_PAYLOAD_LEN],
  * 0 if it should be dropped (hop count saturated), negative on error.
  */
 int owls_heartbeat_relay_prepare(uint8_t *buf, size_t len);
+
+/* Derive this node's own heartbeat from the fresh heartbeats of its
+ * neighbors (the app layer's hop-count localization): an anchor is the
+ * origin (hop 0, full confidence); otherwise the node sits one hop past
+ * its best-positioned neighbor (lowest hop count, ties broken by higher
+ * confidence), inheriting that neighbor's confidence decayed by ~1/8 per
+ * hop. With no positioned neighbors the node is unreached.
+ */
+void owls_heartbeat_derive(struct owls_heartbeat *out,
+			   const struct owls_heartbeat *neighbors,
+			   size_t count, bool is_anchor);
 
 /*
  * Display payload: a lean visual command (spec section 1B). ttl bounds the

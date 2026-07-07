@@ -19,16 +19,20 @@ calibrated for the actual hardware/environment).
 The application also takes on the Broadcaster role: a single advertisement
 does double duty, combining the stack-inserted TX Power Level field (so
 other nodes can range on this device the same way) with a manufacturer-data
-payload carrying a slice of this node's tracked device list (address +
-smoothed RSSI per entry), refreshed every 2 seconds.
+payload carrying this node's OWLS heartbeat frame - its hop distance from
+the nearest Anchor and its position confidence, re-derived from fresh
+neighbor heartbeats before every 2-second refresh (see the OWLS protocol
+module section below). The tracked device table prioritizes closer devices:
+when it is full, a newly seen device first reclaims a stale entry, and
+failing that evicts the farthest tracked device - provided the newcomer's
+signal is stronger.
 
 Extended advertising/scanning (:kconfig:option:`CONFIG_BT_EXT_ADV`) is
-**enabled by default** in the project configuration file, since it lets that
-single advertisement carry the whole tracked table instead of being capped
-at legacy's 31-byte payload (where only a couple of entries fit per refresh,
-rotating round-robin to eventually cover the rest). If the target
-controller doesn't support extended advertising, build with
-``overlay-legacy_adv.conf`` to fall back to legacy.
+**enabled by default** in the project configuration file for the longer
+range and better coexistence of the extended PHYs; the 23-byte OWLS frame
+also fits a legacy 31-byte advertising payload, so building with
+``overlay-legacy_adv.conf`` to fall back to legacy (for controllers without
+extended advertising support) carries the exact same heartbeat.
 
 Building for a controller without Extended Advertising support
 ****************************************************************
@@ -79,10 +83,24 @@ network-layer frame, following the draft spec in ``OWLS-NETWORK-LAYER.md``
 * Payload codecs for the two first message types: **Heartbeat**
   (hop count + confidence, the localization primitive) and **Display**
   (effect, RGB color, TTL, and per-hop delay for "intentional latency").
+* Hop-distance derivation (``owls_heartbeat_derive``): a node positions
+  itself one hop past its best-positioned fresh neighbor, inheriting that
+  neighbor's confidence decayed by ~1/8 per hop; Anchors are the origin
+  (hop 0, full confidence).
 
 The module is OS-free by design: it has no Zephyr dependencies, so it can
 be exercised by host-side unit tests and reused by other OWLS
 implementations.
+
+``observer.c`` wires the module into the radio: received advertisements
+are scanned for OWLS manufacturer data (company ID ``0xFFFF`` + 23-byte
+frame), deduplicated through the packet-ID cache, and heartbeats update
+the sender's entry in the tracked device table. Every refresh interval the
+node re-derives its own hop distance from the fresh OWLS neighbors in that
+table and broadcasts it as its own heartbeat. Build one node with
+``OWLS_NODE_IS_ANCHOR`` set to ``true`` (e.g.
+``-DEXTRA_CFLAGS=-DOWLS_NODE_IS_ANCHOR=true``) to serve as the hop-0
+origin the rest of the mesh measures itself against.
 
 Running the tests
 =================
