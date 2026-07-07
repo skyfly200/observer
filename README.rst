@@ -61,6 +61,46 @@ the RAM usage and thread stack sizes be updated to successfully build and run th
 
    west build -b bbc_microbit . -- -DEXTRA_CONF_FILE='debug.conf;overlay_bbc_microbit-bt_ll_sw_split.conf'
 
+OWLS protocol module
+********************
+
+``src/owls.c`` / ``src/owls.h`` contain the first implementation of the
+`OWLS (Open Wireless Lighting Standard) <https://github.com/skyfly200/OWLS>`_
+network-layer frame, following the draft spec in ``OWLS-NETWORK-LAYER.md``
+(v0.1.3-alpha):
+
+* The 23-byte OWLS Network Frame codec (protocol version, 16-bit hashed
+  ``SOURCE_ID``, message type, authority level, 16-byte payload, and a
+  CRC16-CCITT integrity check).
+* Managed-flooding helpers: a packet-ID deduplication cache with expiry
+  and oldest-entry eviction, plus relay preparation for heartbeats
+  (hop-count increment) and display commands (TTL decrement), both of
+  which refresh the CRC in place.
+* Payload codecs for the two first message types: **Heartbeat**
+  (hop count + confidence, the localization primitive) and **Display**
+  (effect, RGB color, TTL, and per-hop delay for "intentional latency").
+
+The module is OS-free by design: it has no Zephyr dependencies, so it can
+be exercised by host-side unit tests and reused by other OWLS
+implementations.
+
+Running the tests
+=================
+
+The unit tests live in ``tests/owls`` as a standard Zephyr ztest suite.
+In a Zephyr workspace, run them with twister:
+
+.. code-block:: console
+
+   west twister -T tests/owls -p native_sim
+
+Because the module under test is OS-free, the same suite also builds and
+runs with nothing but a C compiler and make, via a small ztest shim:
+
+.. code-block:: console
+
+   make -C tests/owls/host run
+
 Requirements
 ************
 

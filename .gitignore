@@ -4,3 +4,7 @@
 
 # build
 /build*/
+twister-out*/
+
+# host-side test runner binary
+tests/owls/host/owls_test
